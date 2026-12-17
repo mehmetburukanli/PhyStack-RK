@@ -1,0 +1,59 @@
+# ============================================================================
+#  PhyStack-RK: Argo North Atlantic subsurface-salinity benchmark
+#  Every value can be overridden from the command line or a preset below.
+# ============================================================================
+data_path: "data/profiles_qc.csv"        # bundled copy; the Mendeley zip or dataset folder also work
+out_dir: "results"                       # relative to this file; use --out to change it
+
+targets: [S100, S1050]                   # salinity at 100 dbar / mean salinity 10-50 dbar
+seeds: [42, 123, 2024, 7, 999]           # repeated (multi-seed) nested cross-validation
+outer_folds: 5
+cv_schemes: [float_group, spatial_block] # main: float-grouped CV; sensitivity: spatial-block CV
+scheme_overrides:                        # sensitivity analysis: main target, 3 seeds
+  spatial_block:
+    seeds: [42, 123, 2024]
+    targets: [S100]
+block_deg: 5.0                           # size of spatial blocks (degrees)
+
+models: [Ridge, PLSR, SVR, GPR, RF, ExtraTrees, XGBoost, LightGBM, CatBoost, MLP, CNN1D]
+
+tuning:                                  # Optuna TPE + median pruning, inner grouped CV
+  inner_folds: 3
+  n_trials: 20
+  n_trials_nn: 5
+  per_model: {RF: 10, ExtraTrees: 10, XGBoost: 15, CatBoost: 10}
+
+nn: {max_epochs: 400, patience: 50, batch_size: 64}
+
+proposed:                                # PhyStack-RK
+  bases: [DAPT, SVR, CatBoost, MLP, CNN1D]
+  dapt_members: 2                        # deep ensemble size of the transformer branch
+  meta_shrinkage: 0.5                    # NNLS weights shrunk towards equal weights
+  inner_folds: 5
+  ablations: true                        # leave-one-base-out + no-kriging variants
+  raw_feature_ablation: true             # extra run without physics descriptors
+  raw_feature_ablation_schemes: [float_group]
+  raw_feature_ablation_seeds: [42, 123, 2024]
+  tune_missing_bases: true
+  dapt: {d_model: 48, n_heads: 4, n_layers: 2, dropout: 0.1, hidden: 96, lr: 0.002, weight_decay: 0.0001}
+
+alpha: 0.05                              # 95 % conformal prediction intervals
+n_bootstrap: 2000
+dpi: 600
+use_gpu: true
+n_jobs: -1
+
+presets:
+  quick:                                 # whole-pipeline check (~1 h on a Colab T4 GPU, longer on a CPU)
+    seeds: [42]
+    cv_schemes: [float_group]
+    tuning: {inner_folds: 3, n_trials: 4, n_trials_nn: 0, per_model: {RF: 3, ExtraTrees: 3, XGBoost: 3, CatBoost: 3}}
+    nn: {max_epochs: 120, patience: 25, batch_size: 64}
+    proposed: {raw_feature_ablation: false}
+    n_bootstrap: 300
+    dpi: 300
+  full:                                  # maximum rigour (long; resume across sessions)
+    seeds: [42, 123, 2024, 7, 999, 314, 2718, 1618, 11, 77]
+    scheme_overrides: {spatial_block: {seeds: [42, 123, 2024, 7, 999], targets: [S100, S1050]}}
+    proposed: {raw_feature_ablation_seeds: [42, 123, 2024, 7, 999, 314, 2718, 1618, 11, 77]}
+    tuning: {inner_folds: 3, n_trials: 30, n_trials_nn: 10, per_model: {RF: 20, ExtraTrees: 20, XGBoost: 25, CatBoost: 20}}
